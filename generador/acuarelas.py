@@ -58,7 +58,7 @@ def concreta(escena, texto, semilla):
 def referencia(escena, semilla):
     """Foto de modelo para el cerebro o el universo (o None), recortada a 9:16."""
     tema = 'cerebro' if CEREBRO.search(escena) else 'universo' if COSMOS.search(escena) else None
-    if not tema or not REFS: return None
+    if not tema or not REFS or not os.path.isdir(REFS): return None
     fs = sorted(f for f in os.listdir(REFS) if f.startswith(tema + '-'))
     if not fs: return None
     im = Image.open(f'{REFS}/{fs[semilla % len(fs)]}').convert('RGB')

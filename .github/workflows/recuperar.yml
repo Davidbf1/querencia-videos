@@ -1,0 +1,34 @@
+# Publica los vídeos guardados como artefactos de una ejecución anterior de «Acuarelas» (por si no se pudieron subir).
+name: Recuperar vídeos
+on:
+  workflow_dispatch:
+    inputs:
+      ejecucion:
+        description: 'ID de la ejecución de Acuarelas'
+        required: true
+permissions:
+  contents: write
+  actions: read
+jobs:
+  recuperar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: generador/
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: parte-*
+          path: partes
+          run-id: ${{ inputs.ejecucion }}
+          github-token: ${{ github.token }}
+      - name: Subir los vídeos
+        run: |
+          find partes -name '*.mp4' -exec mv -f {} . \;
+          ls *.mp4 | wc -l
+          git config user.name "querencia-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add --sparse -- *.mp4
+          git commit -qm "Vídeos con ilustraciones en acuarela"
+          for i in 1 2 3 4 5; do git pull -q --rebase origin main && git push -q origin HEAD:main && break; sleep 15; done

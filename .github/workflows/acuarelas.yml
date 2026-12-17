@@ -1,12 +1,15 @@
 # Ilustra los vídeos con acuarelas generadas gratis (modelos abiertos en los propios servidores de GitHub) y los publica.
-# Cada parte guarda lo que hace como artefacto; al final se suben todos los vídeos a la web.
+# Cada vídeo se sube a la web en cuanto está montado, así que si algo se corta no se pierde lo hecho.
+# Cada hora se relanza solo y continúa con los vídeos que falten (si ya está todo, no hace nada).
 name: Acuarelas
 on:
   workflow_dispatch:
     inputs:
       partes:
-        description: 'En cuántas partes se reparte el trabajo'
+        description: 'Máximo de partes en que se reparte el trabajo'
         default: '60'
+  schedule:
+    - cron: '17 * * * *'
 permissions:
   contents: write
 concurrency: acuarelas
@@ -16,12 +19,31 @@ jobs:
     outputs:
       lista: ${{ steps.l.outputs.lista }}
     steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          sparse-checkout: generador/
+          sparse-checkout-cone-mode: false
       - id: l
-        run: echo "lista=$(python3 -c "import json;print(json.dumps(list(range(int('${{ inputs.partes }}')))))")" >> "$GITHUB_OUTPUT"
+        run: |
+          python3 generador/pendientes.py generador/todo.json pendientes.json
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, math
+          n = len(json.load(open('pendientes.json')))
+          partes = min(int('${{ inputs.partes || '60' }}'), math.ceil(n / 3))
+          print('lista=' + json.dumps(list(range(partes))))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pendientes
+          path: pendientes.json
+          retention-days: 2
   generar:
     needs: preparar
+    if: needs.preparar.outputs.lista != '[]'
     runs-on: ubuntu-latest
-    timeout-minutes: 340
+    timeout-minutes: 350
     strategy:
       fail-fast: false
       matrix:
@@ -29,11 +51,22 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          sparse-checkout: generador
+          sparse-checkout: generador/
+          sparse-checkout-cone-mode: false
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: generador/
+          sparse-checkout-cone-mode: false
+          path: pub
       - uses: actions/checkout@v4
         with:
           ref: acuarelas-trabajo
           path: trabajo
+          sparse-checkout: modelos/
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: pendientes
       - name: Dependencias
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-inter > /dev/null
@@ -42,43 +75,14 @@ jobs:
           mkdir -p voz && cd voz
           curl -sSLO https://huggingface.co/rhasspy/piper-voices/resolve/main/es/es_ES/sharvard/medium/es_ES-sharvard-medium.onnx
           curl -sSLO https://huggingface.co/rhasspy/piper-voices/resolve/main/es/es_ES/sharvard/medium/es_ES-sharvard-medium.onnx.json
-      - name: Generar acuarelas y montar vídeos
+      - name: Generar acuarelas, montar vídeos y subirlos uno a uno
         env:
           PIPER_VOZ: ${{ github.workspace }}/voz/es_ES-sharvard-medium.onnx
           FUENTE: /usr/share/fonts/opentype/inter/Inter-Bold.otf
         run: |
-          python3 generador/repartir.py generador/todo.json ${{ matrix.parte }} ${{ inputs.partes }} parte.json
+          python3 generador/repartir.py pendientes.json ${{ matrix.parte }} ${{ strategy.job-total }} parte.json
           mkdir -p acu videos
-          python3 - <<'PY'
-          import json
-          try: m = json.load(open('trabajo/acu2/mapa.json'))
-          except Exception: m = {}
-          nombres = {x['nombre'] for x in json.load(open('parte.json'))}
-          json.dump({k: v for k, v in m.items() if k in nombres}, open('acu/mapa.json', 'w'))
-          PY
-          python3 generador/acuarelas.py parte.json acu trabajo/modelos
-          python3 generador/render-fotos.py parte.json acu videos
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: parte-${{ matrix.parte }}
-          path: |
-            videos/*.mp4
-            acu/*.jpg
-          retention-days: 7
-  publicar:
-    needs: generar
-    if: always()
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          path: partes
-      - name: Subir los vídeos
-        run: |
-          find partes -name '*.mp4' -exec mv -f {} . \;
-          git config user.name "querencia-bot"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A -- '*.mp4'
-          git commit -qm "Vídeos con ilustraciones en acuarela" && git push -q || echo "Nada nuevo"
+          git -C pub config user.name "querencia-bot"
+          git -C pub config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          timeout 320m python3 generador/acuarelas.py parte.json acu trabajo/modelos &
+          generador/guardar.sh parte.json acu videos $!

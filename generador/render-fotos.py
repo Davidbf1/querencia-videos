@@ -39,9 +39,19 @@ def lienzo(ruta):
     return fondo
 
 
-def subtitulo(texto):
+def subtitulos(texto):
+    """Subtítulo en páginas de 4 líneas como máximo; cada página dura según sus letras. → [(capa, fracción donde acaba)]"""
+    ls = lineas(texto, f_fra, W - 56)
+    pags = [ls[i:i + 4] for i in range(0, len(ls), 4)] or [[]]
+    tot = sum(len(' '.join(p)) for p in pags) or 1
+    out, acu = [], 0
+    for p in pags:
+        acu += len(' '.join(p)); out.append((subtitulo(p), acu / tot))
+    return out
+
+
+def subtitulo(ls):
     capa = Image.new('RGBA', (W, H), (0, 0, 0, 0))
-    ls = lineas(texto, f_fra, W - 56)[:6]
     alto = len(ls) * 36
     y0 = H - 70 - alto
     sombra = Image.new('L', (W, H), 0)
@@ -100,14 +110,14 @@ def video(x, mapa, dest):
         for p in partes:
             k, lg = p['g'], largo[p['g']]
             if p['foto'] not in lz_cache: lz_cache = {p['foto']: lienzo(p['foto'])}
-            lz, sub = lz_cache[p['foto']], subtitulo(p['fr'])
+            lz, subs = lz_cache[p['foto']], subtitulos(p['fr'])
             n = int(round(p['dur'] * FPS)); nf = int(FUNDIDO * FPS)
             misma = prev is not None and prev[0] == p['foto']
             for f in range(n):
                 im = encuadre(lz, (p['off'] + f) / max(1, lg - 1), k).convert('RGBA')
                 if prev is not None and f < nf and not misma:
                     im = Image.blend(encuadre(prev[1], 1.0, k - 1).convert('RGBA'), im, (f + 1) / (nf + 1))
-                im.alpha_composite(sub)
+                im.alpha_composite(next(c for c, fin in subs if (f + 1) / n <= fin + 1e-9))
                 ImageDraw.Draw(im).rectangle((0, 0, int(W * (hecho + f) / total), 3), fill=(255, 255, 255, 170))
                 ff.stdin.write(im.convert('RGB').tobytes())
             hecho += n; prev = (p['foto'], lz)

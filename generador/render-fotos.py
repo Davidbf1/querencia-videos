@@ -96,7 +96,7 @@ def video(x, mapa, dest):
         ff = subprocess.Popen(['ffmpeg', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{W}x{H}', '-r', str(FPS), '-i', '-',
                                '-i', fa, '-map', '0:v', '-map', '1:a', '-shortest',
                                '-vf', f'fade=t=in:st=0:d=0.4,fade=t=out:st={total / FPS - 0.5:.2f}:d=0.5,format=yuv420p',
-                               '-c:v', 'libx264', '-preset', 'slow', '-crf', '33', '-g', '200', '-c:a', 'aac', '-b:a', '40k',
+                               '-c:v', 'libx264', '-preset', 'slow', '-crf', '33', '-g', str(2 * FPS), '-sc_threshold', '0', '-c:a', 'aac', '-b:a', '40k',
                                '-ar', '22050', '-ac', '1', '-movflags', '+faststart', dest],
                               stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         # Frases seguidas con la misma imagen comparten un único movimiento de cámara (sin saltos entre frases).
